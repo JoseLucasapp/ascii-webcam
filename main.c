@@ -7,6 +7,12 @@
 #include <errno.h>
 #include <signal.h>
 #include <sys/ioctl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <linux/videodev2.h>
 
 #define CLEAN_SCREEN "\x1b[2J"
 #define CURSOR_HOME  "\x1b[H"
@@ -23,6 +29,36 @@ typedef struct {
 
 static volatile sig_atomic_t keep_running = 1;
 
+int fd = open("/dev/video0", O_RDWR);
+if(fd == -1){
+	perror("open");
+	exit(EXIT_FAILURE);
+}
+
+struct v4l2_capability cap;
+xioctl(fd, VIDIOC_QUERYCAP, &cap, "VIDIOC_QUERYCAP");
+
+if (!(cap.capabilities & V4L2_CAP_VIDEO_CAPTURE)) {
+    fprintf(stderr, "Dispositivo nao suporta captura de video\n");
+    exit(EXIT_FAILURE);
+}
+
+if (!(cap.capabilities & V4L2_CAP_STREAMING)) {
+    fprintf(stderr, "Dispositivo nao suporta streaming\n");
+    exit(EXIT_FAILURE);
+}
+
+struct v4l2_format fmt;
+memset(&fmt, 0, sizeof(fmt));
+
+fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+fmt.fmt.pix.width = 320;
+fmt.fmt.pix.height = 240;
+fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_YUYV;
+fmt.fmt.pix.field = V4L2_FIELD_NONE;
+
+xioctl(fd, VIDIOC_S_FMT, &fmt, "VIDIOC_S_FMT");
+
 static void restore_terminal(void){
 	if(terminal_saved){
 		tcsetattr(STDIN_FILENO, TCSANOW, &old_termios);
@@ -31,6 +67,9 @@ static void restore_terminal(void){
 	printf(SHOW_CURSOR);
 	fflush(stdout);
 }
+
+int width = fmt.fmt.pix.width;
+int height = fmt.fmt.pix.height;
 
 static void setup_terminal_raw(void){
 	struct termios raw;
