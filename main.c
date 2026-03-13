@@ -13,6 +13,11 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <linux/videodev2.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <linux/videodev2.h>
 
 #define CLEAN_SCREEN "\x1b[2J"
 #define CURSOR_HOME  "\x1b[H"
@@ -70,6 +75,61 @@ static void restore_terminal(void){
 
 int width = fmt.fmt.pix.width;
 int height = fmt.fmt.pix.height;
+
+struct v4l2_requestbuffers req;
+memset(&req, 0, sizeof(req));
+
+req.count = 4;
+req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+req.memory = V4L2_MEMORY_MMAP;
+
+xioctl(fd, VIDIOC_REQBUFS, &req, "VIDIOC_REQBUFS");
+
+Buffer *buffers = calloc(req.count, sizeof(Buffer));
+if (!buffers) {
+    perror("calloc");
+    exit(EXIT_FAILURE);
+}
+
+for (unsigned int i = 0; i < req.count; i++) {
+    struct v4l2_buffer buf;
+    memset(&buf, 0, sizeof(buf));
+
+    buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    buf.memory = V4L2_MEMORY_MMAP;
+    buf.index = i;
+
+    xioctl(fd, VIDIOC_QUERYBUF, &buf, "VIDIOC_QUERYBUF");
+
+    buffers[i].length = buf.length;
+    buffers[i].start = mmap(
+        NULL,
+        buf.length,
+        PROT_READ | PROT_WRITE,
+        MAP_SHARED,
+        fd,
+        buf.m.offset
+    );
+
+    if (buffers[i].start == MAP_FAILED) {
+        perror("mmap");
+        exit(EXIT_FAILURE);
+    }
+}
+
+for (unsigned int i = 0; i < req.count; i++) {
+    struct v4l2_buffer buf;
+    memset(&buf, 0, sizeof(buf));
+
+    buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    buf.memory = V4L2_MEMORY_MMAP;
+    buf.index = i;
+
+    xioctl(fd, VIDIOC_QBUF, &buf, "VIDIOC_QBUF");
+}
+
+enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+xioctl(fd, VIDIOC_STREAMON, &type, "VIDIOC_STREAMON");
 
 static void setup_terminal_raw(void){
 	struct termios raw;
